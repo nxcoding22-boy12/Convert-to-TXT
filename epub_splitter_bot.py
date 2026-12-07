@@ -22,7 +22,6 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-# Optional: apni dashboard image ka URL ya local path daal sakte ho
 DASHBOARD_IMAGE = os.getenv(
     "DASHBOARD_IMAGE",
     "https://images.unsplash.com/photo-1518770660439-4636190af475?w=1000",
@@ -49,7 +48,8 @@ def get_user_cfg(context: ContextTypes.DEFAULT_TYPE) -> dict:
 def format_size(num_bytes: int) -> str:
     if num_bytes >= 1024 * 1024:
         mb = num_bytes / (1024 * 1024)
-        return f"{mb:.2f} MB".rstrip("0").rstrip(".") + (" MB" if not f"{mb:.2f}".endswith(" MB") else "")
+        formatted = f"{mb:.2f}".rstrip("0").rstrip(".")
+        return f"{formatted} MB"
     kb = max(1, round(num_bytes / 1024))
     return f"{kb} KB"
 
@@ -64,7 +64,6 @@ def parse_size_input(text: str):
     if val <= 0:
         return None
     bytes_val = int(val * 1024) if unit == "kb" else int(val * 1024 * 1024)
-    # Telegram safe practical range: 10 KB to 45 MB
     if bytes_val < 10 * 1024 or bytes_val > 45 * 1024 * 1024:
         return None
     label = f"{m.group(1)} {unit.upper()}"
@@ -99,7 +98,6 @@ def split_txt_bytes(txt_bytes: bytes, chunk_size: int) -> list[bytes]:
     while start < total:
         end = min(start + chunk_size, total)
         if end < total:
-            # Newline ya space ke paas clean cut lene ki koshish
             newline_pos = txt_bytes.rfind(b"\n", start + int(chunk_size * 0.7), end)
             if newline_pos != -1 and newline_pos > start:
                 end = newline_pos + 1
@@ -142,7 +140,7 @@ def build_dashboard_text(cfg: dict) -> str:
         f"📏 <b>Target Chunk:</b> {cfg['label']}\n"
         "📦 <b>Supports:</b> .epub &amp; .txt files"
         "</blockquote>\n"
-        "<i>Neeche buttons se size set karein ya .epub / .txt file bhejein.</i>"
+        "<i>Select a size button below or send an .epub / .txt file.</i>"
     )
 
 
@@ -222,13 +220,13 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if not (lower_name.endswith(".epub") or lower_name.endswith(".txt")):
         await update.message.reply_text(
-            "Sirf <b>.epub</b> ya <b>.txt</b> file bhejein.",
+            "Please send only an <b>.epub</b> or <b>.txt</b> file.",
             parse_mode="HTML",
             reply_markup=build_main_keyboard(cfg),
         )
         return
 
-    status_msg = await update.message.reply_text("⏳ File process ho rahi hai...")
+    status_msg = await update.message.reply_text("⏳ Processing your file...")
     tg_file = await doc.get_file()
     raw_bytes = bytes(await tg_file.download_as_bytearray())
 
@@ -247,7 +245,6 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         cfg["last_txt_bytes"] = txt_bytes
         cfg["waiting_custom_size"] = False
 
-        # TXT file bhej dein
         await update.message.reply_document(
             document=io.BytesIO(txt_bytes),
             filename=txt_name,
@@ -255,7 +252,6 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
             parse_mode="HTML",
         )
 
-        # Agar Auto mode on hai toh turant auto-split bhi kar dein
         if cfg["mode"] == "auto":
             chunk_size, auto_label = compute_auto_chunk_size(len(txt_bytes))
             cfg["split_bytes"] = chunk_size
@@ -293,7 +289,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parsed = parse_size_input(text)
         if not parsed:
             await update.message.reply_text(
-                "⚠️ Sahi format likhein, jaise <code>500KB</code>, <code>950kb</code>, <code>1MB</code>, ya <code>2.5MB</code>.",
+                "⚠️ Enter a valid size in KB or MB, such as <code>500KB</code>, <code>950kb</code>, <code>1MB</code>, or <code>2.5MB</code>.",
                 parse_mode="HTML",
             )
             return
@@ -305,20 +301,19 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         cfg["waiting_custom_size"] = False
 
         await update.message.reply_text(
-            f"✅ Split size set ho gaya: <b>{label}</b>",
+            f"✅ Split size set to: <b>{label}</b>",
             parse_mode="HTML",
         )
         await send_or_edit_dashboard(update, context, edit=False)
         return
 
-    # Agar user direct "500kb" ya "2mb" type kare bina button dabaye
     parsed = parse_size_input(text)
     if parsed:
         bytes_val, label = parsed
         cfg["mode"] = "fixed"
         cfg["split_bytes"] = bytes_val
         cfg["label"] = label
-        await update.message.reply_text(f"✅ Split size set: <b>{label}</b>", parse_mode="HTML")
+        await update.message.reply_text(f"✅ Split size set to: <b>{label}</b>", parse_mode="HTML")
         await send_or_edit_dashboard(update, context, edit=False)
 
 
@@ -363,13 +358,13 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data == "ask_custom":
         cfg["waiting_custom_size"] = True
         await query.message.reply_text(
-            "✏️ Size likh kar bhejein (KB ya MB mein), jaise <code>750KB</code> ya <code>1.5MB</code>:",
+            "✏️ Send a custom size in KB or MB, such as <code>750KB</code> or <code>1.5MB</code>:",
             parse_mode="HTML",
         )
 
     elif data == "act_to_txt":
         if not cfg["last_txt_bytes"]:
-            await query.message.reply_text("Pehle ek <b>.epub</b> file bhejein.", parse_mode="HTML")
+            await query.message.reply_text("Please send an <b>.epub</b> file first.", parse_mode="HTML")
             return
         await query.message.reply_document(
             document=io.BytesIO(cfg["last_txt_bytes"]),
@@ -379,7 +374,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif data == "act_split":
         if not cfg["last_txt_bytes"]:
-            await query.message.reply_text("Pehle ek <b>.epub</b> ya <b>.txt</b> file bhejein.", parse_mode="HTML")
+            await query.message.reply_text("Please send an <b>.epub</b> or <b>.txt</b> file first.", parse_mode="HTML")
             return
         txt_bytes = cfg["last_txt_bytes"]
         base_name = os.path.splitext(cfg["last_txt_name"] or "output.txt")[0]
@@ -420,3 +415,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+    
