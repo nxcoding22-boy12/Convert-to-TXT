@@ -1,1 +1,37 @@
+from functools import wraps
+import sqlite3
+from telegram import Update
+from telegram.ext import ContextTypes
+
+
+def has_vip_access(db_path: str, user_id: int) -> bool:
+    with sqlite3.connect(db_path) as conn:
+        cur = conn.execute(
+            "SELECT is_vip FROM users WHERE user_id = ?",
+            (user_id,),
+        )
+        row = cur.fetchone()
+    return bool(row and row[0])
+
+
+def vip_required(db_path: str):
+    def decorator(func):
+        @wraps(func)
+        async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE, *args, **kwargs):
+            user = update.effective_user
+            if not user:
+                return
+
+            if has_vip_access(db_path, user.id):
+                return await func(update, context, *args, **kwargs)
+
+            msg = "Yeh feature sirf VIP access ke liye hai."
+            if update.callback_query:
+                await update.callback_query.answer(msg, show_alert=True)
+            elif update.message:
+                await update.message.reply_text(msg)
+
+        return wrapper
+
+    return decorator
 
