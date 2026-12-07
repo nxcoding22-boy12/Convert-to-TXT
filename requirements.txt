@@ -1,0 +1,4 @@
+python-telegram-bot==21.6
+ebooklib
+beautifulsoup4
+lxml
