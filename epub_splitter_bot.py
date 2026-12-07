@@ -577,6 +577,4 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             cfg["split_bytes"] = chunk_size
             cfg["label"] = auto_label
         else:
-            cfg["split_bytes"] = 950 * 1024
-            cfg["label"] = "Auto (Smart KB/MB)"
-                
+   
