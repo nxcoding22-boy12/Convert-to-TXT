@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
 
 START_WELCOME_TEXT = (
-    "📄 <b>EPUB to TXT &amp; Splitter Now</b>\n\n"
+    "📄 <b>EPUB TO TXT &amp; SPLITTER NOW</b>\n\n"
     "Convert EPUB books to TXT and split large TXT files — fast, clean, and easy to read.\n\n"
     "📄 <b>Convert to TXT</b> — Extract clean text from .epub files\n"
     "✂️ <b>Split TXT Now</b> — Break big .txt files into smaller parts\n"
@@ -176,7 +176,7 @@ def build_dashboard_text(cfg: dict) -> str:
     active_mode = "Auto Smart Split" if cfg["mode"] == "auto" else f"Fixed ({cfg['label']})"
 
     return (
-        "<b>EPUB to TXT &amp; Splitter Now</b> › <b>Dashboard</b>\n"
+        "<b>EPUB TO TXT &amp; SPLITTER NOW</b> › <b>Dashboard</b>\n"
         f"📄 <b>Loaded TXT:</b> {has_file} ({file_size})\n\n"
         "<blockquote>"
         f"⚙️ <b>Split Mode:</b> {active_mode}\n"
@@ -463,4 +463,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-        
+            
