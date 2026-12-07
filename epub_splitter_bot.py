@@ -5,7 +5,7 @@ import re
 from bs4 import BeautifulSoup
 import ebooklib
 from ebooklib import epub
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Update
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -22,6 +22,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
+ROBOT_PHOTO_PATH = os.getenv("ROBOT_PHOTO_PATH", "robot_banner.jpg")
 DASHBOARD_IMAGE = os.getenv(
     "DASHBOARD_IMAGE",
     "https://images.unsplash.com/photo-1518770660439-4636190af475?w=1000",
@@ -174,27 +175,45 @@ async def send_or_edit_dashboard(update: Update, context: ContextTypes.DEFAULT_T
     cfg = get_user_cfg(context)
     caption = build_dashboard_text(cfg)
     markup = build_main_keyboard(cfg)
+    has_local_photo = os.path.exists(ROBOT_PHOTO_PATH)
 
     if edit and update.callback_query:
         msg = update.callback_query.message
         try:
+            if msg.photo and has_local_photo:
+                with open(ROBOT_PHOTO_PATH, "rb") as f:
+                    await msg.edit_media(
+                        media=InputMediaPhoto(media=f, caption=caption, parse_mode="HTML"),
+                        reply_markup=markup,
+                    )
+                return
             if msg.photo:
                 await msg.edit_caption(caption=caption, reply_markup=markup, parse_mode="HTML")
-            else:
-                await msg.edit_text(text=caption, reply_markup=markup, parse_mode="HTML")
+                return
+            await msg.edit_text(text=caption, reply_markup=markup, parse_mode="HTML")
             return
         except Exception:
             pass
 
     chat_id = update.effective_chat.id
     try:
-        await context.bot.send_photo(
-            chat_id=chat_id,
-            photo=DASHBOARD_IMAGE,
-            caption=caption,
-            reply_markup=markup,
-            parse_mode="HTML",
-        )
+        if has_local_photo:
+            with open(ROBOT_PHOTO_PATH, "rb") as f:
+                await context.bot.send_photo(
+                    chat_id=chat_id,
+                    photo=f,
+                    caption=caption,
+                    reply_markup=markup,
+                    parse_mode="HTML",
+                )
+        else:
+            await context.bot.send_photo(
+                chat_id=chat_id,
+                photo=DASHBOARD_IMAGE,
+                caption=caption,
+                reply_markup=markup,
+                parse_mode="HTML",
+            )
     except Exception:
         await context.bot.send_message(
             chat_id=chat_id,
@@ -415,4 +434,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
+                
