@@ -1,5 +1,4 @@
 import io
-import json
 import logging
 import os
 import re
@@ -24,9 +23,6 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
-OWNER_ID = int(os.getenv("OWNER_ID", "123456789"))
-OWNER_USERNAME = os.getenv("OWNER_USERNAME", "@YourOwnerUsername")
-APPROVED_FILE = os.getenv("APPROVED_FILE", "approved_users.json")
 
 DEFAULT_SETTINGS = {
     "mode": "auto",        # "auto" or "fixed"
@@ -36,186 +32,6 @@ DEFAULT_SETTINGS = {
     "last_txt_bytes": None,
     "waiting_custom_size": False,
 }
-
-
-def load_approved_users() -> set[int]:
-    if not os.path.exists(APPROVED_FILE):
-        return {OWNER_ID}
-    try:
-        with open(APPROVED_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        users = {int(uid) for uid in data.get("approved", [])}
-        users.add(OWNER_ID)
-        return users
-    except Exception:
-        return {OWNER_ID}
-
-
-def save_approved_users(users: set[int]) -> None:
-    users.add(OWNER_ID)
-    with open(APPROVED_FILE, "w", encoding="utf-8") as f:
-        json.dump({"approved": sorted(users)}, f, indent=2)
-
-
-APPROVED_USERS: set[int] = load_approved_users()
-
-
-def is_authorized(user_id: int | None) -> bool:
-    if user_id is None:
-        return False
-    return user_id == OWNER_ID or user_id in APPROVED_USERS
-
-
-def owner_contact_text() -> str:
-    if OWNER_USERNAME:
-        uname = OWNER_USERNAME if OWNER_USERNAME.startswith("@") else f"@{OWNER_USERNAME}"
-        return f"<code>{uname}</code>"
-    return f"<code>{OWNER_ID}</code>"
-
-
-async def notify_owner_access_request(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    user = update.effective_user
-    if not user or user.id == OWNER_ID:
-        return
-
-    req_key = f"req_sent_{user.id}"
-    if context.bot_data.get(req_key):
-        return
-    context.bot_data[req_key] = True
-
-    username_str = f"@{user.username}" if user.username else "No username"
-    text = (
-        "🔔 <b>New Bot Access Request</b>\n\n"
-        f"👤 <b>Name:</b> {user.full_name}\n"
-        f"🔗 <b>Username:</b> {username_str}\n"
-        f"🆔 <b>User ID:</b> <code>{user.id}</code>"
-    )
-    keyboard = InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton("✅ Approve", callback_data=f"acc_approve_{user.id}"),
-                InlineKeyboardButton("❌ Reject", callback_data=f"acc_reject_{user.id}"),
-            ]
-        ]
-    )
-
-    try:
-        await context.bot.send_message(
-            chat_id=OWNER_ID,
-            text=text,
-            reply_markup=keyboard,
-            parse_mode="HTML",
-        )
-    except Exception:
-        pass
-
-
-async def send_approval_required(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await notify_owner_access_request(update, context)
-
-    msg = (
-        "🔒 <b>Approval Required</b>\n\n"
-        "You do not have permission to use this bot yet.\n"
-        "An access request has been sent to the Bot Owner for approval.\n\n"
-        f"💬 <b>Contact Owner:</b> {owner_contact_text()}\n"
-        "<i>Please wait until the Owner approves your request.</i>"
-    )
-    if update.callback_query:
-        await update.callback_query.answer("Approval required!", show_alert=True)
-        await update.callback_query.message.reply_text(msg, parse_mode="HTML")
-    elif update.message:
-        await update.message.reply_text(msg, parse_mode="HTML")
-
-
-async def handle_access_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    query = update.callback_query
-    if not query or not query.data:
-        return False
-
-    data = query.data
-    if not (data.startswith("acc_approve_") or data.startswith("acc_reject_")):
-        return False
-
-    if query.from_user.id != OWNER_ID:
-        await query.answer("Only the Bot Owner can do this.", show_alert=True)
-        return True
-
-    target_id = int(data.split("_")[-1])
-    context.bot_data.pop(f"req_sent_{target_id}", None)
-
-    if data.startswith("acc_approve_"):
-        APPROVED_USERS.add(target_id)
-        save_approved_users(APPROVED_USERS)
-        await query.answer("User approved!")
-        await query.edit_message_text(
-            f"✅ <b>Access Approved</b> for user <code>{target_id}</code>.",
-            parse_mode="HTML",
-        )
-        try:
-            await context.bot.send_message(
-                chat_id=target_id,
-                text="✅ <b>Access Granted!</b> Your request has been approved. Send /start to begin.",
-                parse_mode="HTML",
-            )
-        except Exception:
-            pass
-    else:
-        APPROVED_USERS.discard(target_id)
-        save_approved_users(APPROVED_USERS)
-        await query.answer("User rejected.")
-        await query.edit_message_text(
-            f"❌ <b>Access Rejected</b> for user <code>{target_id}</code>.",
-            parse_mode="HTML",
-        )
-        try:
-            await context.bot.send_message(
-                chat_id=target_id,
-                text="❌ <b>Access Denied.</b> Your request was not approved.",
-                parse_mode="HTML",
-            )
-        except Exception:
-            pass
-
-    return True
-
-
-async def approve_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.effective_user or update.effective_user.id != OWNER_ID:
-        return
-    if not context.args:
-        await update.message.reply_text("Usage: <code>/approve 123456789</code>", parse_mode="HTML")
-        return
-    try:
-        uid = int(context.args[0])
-    except ValueError:
-        await update.message.reply_text("Invalid user ID.")
-        return
-
-    APPROVED_USERS.add(uid)
-    save_approved_users(APPROVED_USERS)
-    context.bot_data.pop(f"req_sent_{uid}", None)
-    await update.message.reply_text(f"✅ Approved <code>{uid}</code>", parse_mode="HTML")
-
-
-async def revoke_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not update.effective_user or update.effective_user.id != OWNER_ID:
-        return
-    if not context.args:
-        await update.message.reply_text("Usage: <code>/revoke 123456789</code>", parse_mode="HTML")
-        return
-    try:
-        uid = int(context.args[0])
-    except ValueError:
-        await update.message.reply_text("Invalid user ID.")
-        return
-
-    if uid == OWNER_ID:
-        await update.message.reply_text("Owner access cannot be revoked.")
-        return
-
-    APPROVED_USERS.discard(uid)
-    save_approved_users(APPROVED_USERS)
-    await update.message.reply_text(f"🚫 Revoked access for <code>{uid}</code>", parse_mode="HTML")
 
 
 def get_user_cfg(context: ContextTypes.DEFAULT_TYPE) -> dict:
@@ -312,9 +128,11 @@ def generate_robot_dashboard_image(mode_text: str, size_text: str) -> io.BytesIO
     img = Image.new("RGB", (900, 500), (14, 20, 36))
     draw = ImageDraw.Draw(img)
 
+    # Outer frame & left info panel
     draw.rectangle([20, 20, 880, 480], outline=(0, 210, 255), width=3)
     draw.rectangle([40, 45, 520, 455], fill=(22, 32, 56), outline=(55, 85, 130), width=2)
 
+    # Robot head & body
     draw.rounded_rectangle([620, 85, 780, 215], radius=28, fill=(210, 225, 245), outline=(0, 210, 255), width=3)
     draw.rectangle([645, 115, 755, 180], fill=(15, 25, 45))
     draw.ellipse([665, 135, 690, 160], fill=(0, 240, 255))
@@ -327,6 +145,7 @@ def generate_robot_dashboard_image(mode_text: str, size_text: str) -> io.BytesIO
     draw.rectangle([635, 400, 680, 450], fill=(150, 170, 200))
     draw.rectangle([720, 400, 765, 450], fill=(150, 170, 200))
 
+    # Left panel text
     draw.text((70, 80), "EPUB TO TXT & SPLITTER", fill=(0, 230, 255))
     draw.text((70, 140), f"MODE: {mode_text[:28]}", fill=(255, 255, 255))
     draw.text((70, 190), f"SIZE: {size_text[:28]}", fill=(255, 185, 60))
@@ -422,20 +241,11 @@ async def send_or_edit_dashboard(update: Update, context: ContextTypes.DEFAULT_T
 
 
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id if update.effective_user else None
-    if not is_authorized(user_id):
-        await send_approval_required(update, context)
-        return
     get_user_cfg(context)
     await send_or_edit_dashboard(update, context, edit=False)
 
 
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id if update.effective_user else None
-    if not is_authorized(user_id):
-        await send_approval_required(update, context)
-        return
-
     cfg = get_user_cfg(context)
     doc = update.message.document
     if not doc:
@@ -508,11 +318,6 @@ async def send_split_parts(update: Update, base_name: str, parts: list[bytes], l
 
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user_id = update.effective_user.id if update.effective_user else None
-    if not is_authorized(user_id):
-        await send_approval_required(update, context)
-        return
-
     cfg = get_user_cfg(context)
     text = (update.message.text or "").strip()
 
@@ -550,17 +355,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
-    if not query:
-        return
-
-    if await handle_access_callback(update, context):
-        return
-
-    user_id = query.from_user.id if query.from_user else None
-    if not is_authorized(user_id):
-        await send_approval_required(update, context)
-        return
-
     await query.answer()
     cfg = get_user_cfg(context)
     data = query.data
@@ -577,4 +371,84 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             cfg["split_bytes"] = chunk_size
             cfg["label"] = auto_label
         else:
-   
+            cfg["split_bytes"] = 950 * 1024
+            cfg["label"] = "Auto (Smart KB/MB)"
+        await send_or_edit_dashboard(update, context, edit=True)
+
+    elif data.startswith("set_kb_"):
+        kb = int(data.split("_")[-1])
+        cfg["mode"] = "fixed"
+        cfg["split_bytes"] = kb * 1024
+        cfg["label"] = f"{kb} KB"
+        cfg["waiting_custom_size"] = False
+        await send_or_edit_dashboard(update, context, edit=True)
+
+    elif data.startswith("set_mb_"):
+        mb = int(data.split("_")[-1])
+        cfg["mode"] = "fixed"
+        cfg["split_bytes"] = mb * 1024 * 1024
+        cfg["label"] = f"{mb} MB"
+        cfg["waiting_custom_size"] = False
+        await send_or_edit_dashboard(update, context, edit=True)
+
+    elif data == "ask_custom":
+        cfg["waiting_custom_size"] = True
+        await query.message.reply_text(
+            "✏️ Send a custom size in KB or MB, such as <code>750KB</code> or <code>1.5MB</code>:",
+            parse_mode="HTML",
+        )
+
+    elif data == "act_to_txt":
+        if not cfg["last_txt_bytes"]:
+            await query.message.reply_text("Please send an <b>.epub</b> file first.", parse_mode="HTML")
+            return
+        await query.message.reply_document(
+            document=io.BytesIO(cfg["last_txt_bytes"]),
+            filename=cfg["last_txt_name"] or "output.txt",
+            caption=f"📄 TXT File ({format_size(len(cfg['last_txt_bytes']))})",
+        )
+
+    elif data == "act_split":
+        if not cfg["last_txt_bytes"]:
+            await query.message.reply_text("Please send an <b>.epub</b> or <b>.txt</b> file first.", parse_mode="HTML")
+            return
+        txt_bytes = cfg["last_txt_bytes"]
+        base_name = os.path.splitext(cfg["last_txt_name"] or "output.txt")[0]
+        if cfg["mode"] == "auto":
+            chunk_size, label = compute_auto_chunk_size(len(txt_bytes))
+            cfg["split_bytes"] = chunk_size
+            cfg["label"] = label
+        else:
+            chunk_size, label = cfg["split_bytes"], cfg["label"]
+
+        parts = split_txt_bytes(txt_bytes, chunk_size)
+        for idx, part_bytes in enumerate(parts, start=1):
+            part_name = f"{base_name}_part_{idx:02d}_of_{len(parts):02d}.txt"
+            await query.message.reply_document(
+                document=io.BytesIO(part_bytes),
+                filename=part_name,
+                caption=f"✂️ Part {idx}/{len(parts)} • {format_size(len(part_bytes))} ({label})",
+            )
+
+    elif data == "reset_cfg":
+        context.user_data["cfg"] = DEFAULT_SETTINGS.copy()
+        await send_or_edit_dashboard(update, context, edit=True)
+
+
+def main():
+    if BOT_TOKEN == "YOUR_BOT_TOKEN_HERE":
+        raise ValueError("Please set BOT_TOKEN environment variable or in the script.")
+
+    app = Application.builder().token(BOT_TOKEN).build()
+    app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CallbackQueryHandler(handle_callback))
+    app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
+
+    print("Bot is running...")
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
+    
