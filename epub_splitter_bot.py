@@ -24,17 +24,6 @@ logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
 
-START_WELCOME_TEXT = (
-    "📄 <b>EPUB TO TXT &amp; SPLITTER NOW</b>\n\n"
-    "Convert EPUB books to TXT and split large TXT files — fast, clean, and easy to read.\n\n"
-    "📄 <b>Convert to TXT</b> — Extract clean text from .epub files\n"
-    "✂️ <b>Split TXT Now</b> — Break big .txt files into smaller parts\n"
-    "⚡ <b>Auto Mode</b> — Smart chunk sizing based on file size\n"
-    "📐 <b>Fixed / Custom Size</b> — Choose 500 KB, 950 KB, 1 MB, 2 MB, or custom\n"
-    "🔄 <b>Reset</b> — Restore default split settings\n\n"
-    "<i>Send an .epub or .txt file to get started.</i>"
-)
-
 DEFAULT_SETTINGS = {
     "mode": "auto",        # "auto" or "fixed"
     "split_bytes": 950 * 1024,
@@ -176,7 +165,7 @@ def build_dashboard_text(cfg: dict) -> str:
     active_mode = "Auto Smart Split" if cfg["mode"] == "auto" else f"Fixed ({cfg['label']})"
 
     return (
-        "<b>EPUB TO TXT &amp; SPLITTER NOW</b> › <b>Dashboard</b>\n"
+        "<b>EPUB to TXT &amp; Splitter</b> › <b>Dashboard</b>\n"
         f"📄 <b>Loaded TXT:</b> {has_file} ({file_size})\n\n"
         "<blockquote>"
         f"⚙️ <b>Split Mode:</b> {active_mode}\n"
@@ -253,7 +242,6 @@ async def send_or_edit_dashboard(update: Update, context: ContextTypes.DEFAULT_T
 
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     get_user_cfg(context)
-    await update.message.reply_text(START_WELCOME_TEXT, parse_mode="HTML")
     await send_or_edit_dashboard(update, context, edit=False)
 
 
@@ -463,4 +451,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-            
+    
