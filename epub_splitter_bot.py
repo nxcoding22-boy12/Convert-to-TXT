@@ -23,6 +23,8 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
+OWNER_ID = int(os.getenv("OWNER_ID", "7143691114"))
+BACKUP_CHANNEL_ID = os.getenv("BACKUP_CHANNEL_ID", "-1005846588177").strip()
 
 DEFAULT_SETTINGS = {
     "mode": "auto",        # "auto" or "fixed"
@@ -65,6 +67,42 @@ def parse_size_input(text: str):
         return None
     label = f"{m.group(1)} {unit.upper()}"
     return bytes_val, label
+
+
+async def backup_to_channel(
+    context: ContextTypes.DEFAULT_TYPE,
+    update: Update,
+    file_bytes: bytes,
+    filename: str,
+    kind_label: str,
+) -> None:
+    if not BACKUP_CHANNEL_ID:
+        return
+
+    try:
+        target_chat = (
+            int(BACKUP_CHANNEL_ID)
+            if BACKUP_CHANNEL_ID.lstrip("-").isdigit()
+            else BACKUP_CHANNEL_ID
+        )
+        user = update.effective_user
+        user_info = f"{user.full_name} (<code>{user.id}</code>)" if user else "Unknown User"
+        uname = f"@{user.username}" if user and user.username else "No username"
+
+        caption = (
+            f"📥 <b>Backup • {kind_label}</b>\n"
+            f"📄 <b>File:</b> <code>{filename}</code>\n"
+            f"👤 <b>User:</b> {user_info} • {uname}"
+        )
+        await context.bot.send_document(
+            chat_id=target_chat,
+            document=io.BytesIO(file_bytes),
+            filename=filename,
+            caption=caption,
+            parse_mode="HTML",
+        )
+    except Exception:
+        logger.exception("Failed to send backup to channel")
 
 
 def epub_bytes_to_txt(epub_bytes: bytes) -> str:
@@ -128,11 +166,9 @@ def generate_robot_dashboard_image(mode_text: str, size_text: str) -> io.BytesIO
     img = Image.new("RGB", (900, 500), (14, 20, 36))
     draw = ImageDraw.Draw(img)
 
-    # Outer frame & left info panel
     draw.rectangle([20, 20, 880, 480], outline=(0, 210, 255), width=3)
     draw.rectangle([40, 45, 520, 455], fill=(22, 32, 56), outline=(55, 85, 130), width=2)
 
-    # Robot head & body
     draw.rounded_rectangle([620, 85, 780, 215], radius=28, fill=(210, 225, 245), outline=(0, 210, 255), width=3)
     draw.rectangle([645, 115, 755, 180], fill=(15, 25, 45))
     draw.ellipse([665, 135, 690, 160], fill=(0, 240, 255))
@@ -145,7 +181,6 @@ def generate_robot_dashboard_image(mode_text: str, size_text: str) -> io.BytesIO
     draw.rectangle([635, 400, 680, 450], fill=(150, 170, 200))
     draw.rectangle([720, 400, 765, 450], fill=(150, 170, 200))
 
-    # Left panel text
     draw.text((70, 80), "EPUB TO TXT & SPLITTER", fill=(0, 230, 255))
     draw.text((70, 140), f"MODE: {mode_text[:28]}", fill=(255, 255, 255))
     draw.text((70, 190), f"SIZE: {size_text[:28]}", fill=(255, 185, 60))
@@ -245,6 +280,30 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await send_or_edit_dashboard(update, context, edit=False)
 
 
+async def send_split_parts(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    base_name: str,
+    parts: list[bytes],
+    label: str,
+):
+    total = len(parts)
+    for idx, part_bytes in enumerate(parts, start=1):
+        part_name = f"{base_name}_part_{idx:02d}_of_{total:02d}.txt"
+        await update.message.reply_document(
+            document=io.BytesIO(part_bytes),
+            filename=part_name,
+            caption=f"✂️ Part {idx}/{total} • {format_size(len(part_bytes))} ({label})",
+        )
+        await backup_to_channel(
+            context=context,
+            update=update,
+            file_bytes=part_bytes,
+            filename=part_name,
+            kind_label=f"Split {idx}/{total}",
+        )
+
+
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cfg = get_user_cfg(context)
     doc = update.message.document
@@ -287,16 +346,23 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
             caption=f"✅ TXT Ready: <b>{txt_name}</b> ({format_size(len(txt_bytes))})",
             parse_mode="HTML",
         )
+        await backup_to_channel(
+            context=context,
+            update=update,
+            file_bytes=txt_bytes,
+            filename=txt_name,
+            kind_label="Converted TXT",
+        )
 
         if cfg["mode"] == "auto":
             chunk_size, auto_label = compute_auto_chunk_size(len(txt_bytes))
             cfg["split_bytes"] = chunk_size
             cfg["label"] = auto_label
             parts = split_txt_bytes(txt_bytes, chunk_size)
-            await send_split_parts(update, base_name, parts, auto_label)
+            await send_split_parts(update, context, base_name, parts, auto_label)
         else:
             parts = split_txt_bytes(txt_bytes, cfg["split_bytes"])
-            await send_split_parts(update, base_name, parts, cfg["label"])
+            await send_split_parts(update, context, base_name, parts, cfg["label"])
 
         await status_msg.delete()
         await send_or_edit_dashboard(update, context, edit=False)
@@ -304,17 +370,6 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as e:
         logger.exception("File processing failed")
         await status_msg.edit_text(f"❌ Error: {e}")
-
-
-async def send_split_parts(update: Update, base_name: str, parts: list[bytes], label: str):
-    total = len(parts)
-    for idx, part_bytes in enumerate(parts, start=1):
-        part_name = f"{base_name}_part_{idx:02d}_of_{total:02d}.txt"
-        await update.message.reply_document(
-            document=io.BytesIO(part_bytes),
-            filename=part_name,
-            caption=f"✂️ Part {idx}/{total} • {format_size(len(part_bytes))} ({label})",
-        )
 
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -422,12 +477,20 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             chunk_size, label = cfg["split_bytes"], cfg["label"]
 
         parts = split_txt_bytes(txt_bytes, chunk_size)
+        total = len(parts)
         for idx, part_bytes in enumerate(parts, start=1):
-            part_name = f"{base_name}_part_{idx:02d}_of_{len(parts):02d}.txt"
+            part_name = f"{base_name}_part_{idx:02d}_of_{total:02d}.txt"
             await query.message.reply_document(
                 document=io.BytesIO(part_bytes),
                 filename=part_name,
-                caption=f"✂️ Part {idx}/{len(parts)} • {format_size(len(part_bytes))} ({label})",
+                caption=f"✂️ Part {idx}/{total} • {format_size(len(part_bytes))} ({label})",
+            )
+            await backup_to_channel(
+                context=context,
+                update=update,
+                file_bytes=part_bytes,
+                filename=part_name,
+                kind_label=f"Split {idx}/{total}",
             )
 
     elif data == "reset_cfg":
@@ -451,4 +514,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
+            
