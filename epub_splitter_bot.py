@@ -461,6 +461,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update_progress_message(
             status_msg, "Completed!", 100, prog_state, force=True
         )
+        await asyncio.sleep(3)
         await status_msg.delete()
         await send_or_edit_dashboard(update, context, edit=False)
 
@@ -582,4 +583,4 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def main():
     if BOT_TOKEN == "YOUR_BOT_TOKEN_HERE":
-        raise ValueError("Please set BOT_TOKEN environment variable 
+        raise ValueError("Please set 
