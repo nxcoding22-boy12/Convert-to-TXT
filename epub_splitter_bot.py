@@ -53,6 +53,13 @@ def format_size(num_bytes: int) -> str:
     return f"{kb} KB"
 
 
+def format_part_filename(base_name: str, idx: int, total: int) -> str:
+    clean_base = re.sub(r'[\\/:*?"<>|]+', " ", base_name).strip() or "book"
+    if total <= 1:
+        return f"{clean_base}.txt"
+    return f"{clean_base} ▅▅▅▆ 𝗣𝗔𝗥𝗧 {idx} ▆▅▅.txt"
+
+
 def parse_size_input(text: str):
     cleaned = text.strip().lower().replace(" ", "")
     m = re.fullmatch(r"(\d+(?:\.\d+)?)(kb|mb)", cleaned)
@@ -288,9 +295,13 @@ async def send_split_parts(
     label: str,
 ):
     total = len(parts)
+    target_msg = update.message or (update.callback_query.message if update.callback_query else None)
+    if not target_msg:
+        return
+
     for idx, part_bytes in enumerate(parts, start=1):
-        part_name = f"{base_name}_part_{idx:02d}_of_{total:02d}.txt"
-        await update.message.reply_document(
+        part_name = format_part_filename(base_name, idx, total)
+        await target_msg.reply_document(
             document=io.BytesIO(part_bytes),
             filename=part_name,
             caption=f"✂️ Part {idx}/{total} • {format_size(len(part_bytes))} ({label})",
@@ -477,21 +488,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             chunk_size, label = cfg["split_bytes"], cfg["label"]
 
         parts = split_txt_bytes(txt_bytes, chunk_size)
-        total = len(parts)
-        for idx, part_bytes in enumerate(parts, start=1):
-            part_name = f"{base_name}_part_{idx:02d}_of_{total:02d}.txt"
-            await query.message.reply_document(
-                document=io.BytesIO(part_bytes),
-                filename=part_name,
-                caption=f"✂️ Part {idx}/{total} • {format_size(len(part_bytes))} ({label})",
-            )
-            await backup_to_channel(
-                context=context,
-                update=update,
-                file_bytes=part_bytes,
-                filename=part_name,
-                kind_label=f"Split {idx}/{total}",
-            )
+        await send_split_parts(update, context, base_name, parts, label)
 
     elif data == "reset_cfg":
         context.user_data["cfg"] = DEFAULT_SETTINGS.copy()
@@ -514,4 +511,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-            
+        
