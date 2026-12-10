@@ -53,11 +53,8 @@ def format_size(num_bytes: int) -> str:
     return f"{kb} KB"
 
 
-def format_part_filename(base_name: str, idx: int, total: int) -> str:
-    clean_base = re.sub(r'[\\/:*?"<>|]+', " ", base_name).strip() or "book"
-    if total <= 1:
-        return f"{clean_base}.txt"
-    return f"{clean_base} ▅▅▅▆ 𝗣𝗔𝗥𝗧 {idx} ▆▅▅.txt"
+def format_part_filename(idx: int) -> str:
+    return f"▅▅▆ 𝗣𝗔𝗥𝗧  ▆ ▅▅ {idx}.txt"
 
 
 def parse_size_input(text: str):
@@ -290,7 +287,6 @@ async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def send_split_parts(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
-    base_name: str,
     parts: list[bytes],
     label: str,
 ):
@@ -300,7 +296,7 @@ async def send_split_parts(
         return
 
     for idx, part_bytes in enumerate(parts, start=1):
-        part_name = format_part_filename(base_name, idx, total)
+        part_name = format_part_filename(idx)
         await target_msg.reply_document(
             document=io.BytesIO(part_bytes),
             filename=part_name,
@@ -344,7 +340,6 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
             txt_name = f"{base_name}.txt"
         else:
             txt_bytes = raw_bytes
-            base_name = os.path.splitext(filename)[0]
             txt_name = filename
 
         cfg["last_txt_name"] = txt_name
@@ -370,10 +365,10 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
             cfg["split_bytes"] = chunk_size
             cfg["label"] = auto_label
             parts = split_txt_bytes(txt_bytes, chunk_size)
-            await send_split_parts(update, context, base_name, parts, auto_label)
+            await send_split_parts(update, context, parts, auto_label)
         else:
             parts = split_txt_bytes(txt_bytes, cfg["split_bytes"])
-            await send_split_parts(update, context, base_name, parts, cfg["label"])
+            await send_split_parts(update, context, parts, cfg["label"])
 
         await status_msg.delete()
         await send_or_edit_dashboard(update, context, edit=False)
@@ -479,7 +474,6 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await query.message.reply_text("Please send an <b>.epub</b> or <b>.txt</b> file first.", parse_mode="HTML")
             return
         txt_bytes = cfg["last_txt_bytes"]
-        base_name = os.path.splitext(cfg["last_txt_name"] or "output.txt")[0]
         if cfg["mode"] == "auto":
             chunk_size, label = compute_auto_chunk_size(len(txt_bytes))
             cfg["split_bytes"] = chunk_size
@@ -488,7 +482,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             chunk_size, label = cfg["split_bytes"], cfg["label"]
 
         parts = split_txt_bytes(txt_bytes, chunk_size)
-        await send_split_parts(update, context, base_name, parts, label)
+        await send_split_parts(update, context, parts, label)
 
     elif data == "reset_cfg":
         context.user_data["cfg"] = DEFAULT_SETTINGS.copy()
