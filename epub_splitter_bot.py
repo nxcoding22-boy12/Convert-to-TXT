@@ -1,15 +1,12 @@
-import asyncio
-import io
+Full code Import io
 import logging
 import os
 import re
-import time
 from bs4 import BeautifulSoup
 import ebooklib
 from ebooklib import epub
 from PIL import Image, ImageDraw
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Update
-from telegram.error import RetryAfter, TimedOut
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -28,8 +25,6 @@ logger = logging.getLogger(__name__)
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
 OWNER_ID = int(os.getenv("OWNER_ID", "7143691114"))
 BACKUP_CHANNEL_ID = os.getenv("BACKUP_CHANNEL_ID", "-1005846588177").strip()
-
-PROGRESS_MILESTONES = (10, 30, 50, 70, 90, 100)
 
 DEFAULT_SETTINGS = {
     "mode": "auto",        # "auto" or "fixed"
@@ -60,55 +55,6 @@ def format_size(num_bytes: int) -> str:
 
 def format_part_filename(idx: int) -> str:
     return f"▅▅▆ 𝗣𝗔𝗥𝗧  ▆ ▅▅ {idx}.txt"
-
-
-def build_progress_bar(percent: int, width: int = 16) -> str:
-    pct = max(0, min(100, int(percent)))
-    filled = round((pct / 100) * width)
-    empty = max(0, width - filled)
-    return "█" * filled + "░" * empty + f" {pct}%"
-
-
-def snap_to_milestone(percent: int) -> int:
-    pct = max(0, min(100, int(percent)))
-    for m in PROGRESS_MILESTONES:
-        if pct <= m:
-            return m
-    return 100
-
-
-async def update_progress_message(
-    status_msg,
-    step_text: str,
-    percent: int,
-    state: dict | None = None,
-    force: bool = False,
-) -> None:
-    pct = snap_to_milestone(percent) if not force else max(0, min(100, int(percent)))
-    now = time.monotonic()
-
-    if state is not None and not force:
-        last_pct = state.get("last_pct", -1)
-        last_time = state.get("last_time", 0.0)
-        if pct <= last_pct:
-            return
-        if pct < 100 and (now - last_time) < 0.4:
-            return
-
-    bar = build_progress_bar(pct)
-    text = f"⏳ <b>Processing your file...</b>\n<code>{bar}</code>\n<i>{step_text}</i>"
-
-    try:
-        await status_msg.edit_text(text=text, parse_mode="HTML")
-        if state is not None:
-            state["last_pct"] = pct
-            state["last_time"] = time.monotonic()
-    except RetryAfter as e:
-        await asyncio.sleep(float(e.retry_after) + 0.2)
-    except TimedOut:
-        await asyncio.sleep(0.5)
-    except Exception:
-        pass
 
 
 def parse_size_input(text: str):
@@ -343,8 +289,6 @@ async def send_split_parts(
     context: ContextTypes.DEFAULT_TYPE,
     parts: list[bytes],
     label: str,
-    status_msg=None,
-    prog_state: dict | None = None,
 ):
     total = len(parts)
     target_msg = update.message or (update.callback_query.message if update.callback_query else None)
@@ -366,15 +310,6 @@ async def send_split_parts(
             kind_label=f"Split {idx}/{total}",
         )
 
-        if status_msg is not None and total > 0:
-            raw_pct = 50 + int((40 * idx) / total)
-            await update_progress_message(
-                status_msg=status_msg,
-                step_text=f"Sending part {idx}/{total}...",
-                percent=raw_pct,
-                state=prog_state,
-            )
-
 
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cfg = get_user_cfg(context)
@@ -393,22 +328,12 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
-    prog_state = {"last_pct": -1, "last_time": 0.0}
-    status_msg = await update.message.reply_text(
-        f"⏳ <b>Processing your file...</b>\n<code>{build_progress_bar(10)}</code>\n<i>Downloading file...</i>",
-        parse_mode="HTML",
-    )
-    prog_state["last_pct"] = 10
-    prog_state["last_time"] = time.monotonic()
-
+    status_msg = await update.message.reply_text("⏳ Processing your file...")
     tg_file = await doc.get_file()
     raw_bytes = bytes(await tg_file.download_as_bytearray())
 
     try:
         if lower_name.endswith(".epub"):
-            await update_progress_message(
-                status_msg, "Extracting text from EPUB...", 30, prog_state
-            )
             txt_str = epub_bytes_to_txt(raw_bytes)
             txt_bytes = txt_str.encode("utf-8")
             base_name = os.path.splitext(filename)[0]
@@ -416,9 +341,6 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             txt_bytes = raw_bytes
             txt_name = filename
-            await update_progress_message(
-                status_msg, "TXT file loaded", 30, prog_state
-            )
 
         cfg["last_txt_name"] = txt_name
         cfg["last_txt_bytes"] = txt_bytes
@@ -438,30 +360,16 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
             kind_label="Converted TXT",
         )
 
-        await update_progress_message(
-            status_msg, "Splitting into parts...", 50, prog_state
-        )
-
         if cfg["mode"] == "auto":
             chunk_size, auto_label = compute_auto_chunk_size(len(txt_bytes))
             cfg["split_bytes"] = chunk_size
             cfg["label"] = auto_label
             parts = split_txt_bytes(txt_bytes, chunk_size)
-            await send_split_parts(
-                update, context, parts, auto_label,
-                status_msg=status_msg, prog_state=prog_state,
-            )
+            await send_split_parts(update, context, parts, auto_label)
         else:
             parts = split_txt_bytes(txt_bytes, cfg["split_bytes"])
-            await send_split_parts(
-                update, context, parts, cfg["label"],
-                status_msg=status_msg, prog_state=prog_state,
-            )
+            await send_split_parts(update, context, parts, cfg["label"])
 
-        await update_progress_message(
-            status_msg, "Completed!", 100, prog_state, force=True
-        )
-        await asyncio.sleep(3)
         await status_msg.delete()
         await send_or_edit_dashboard(update, context, edit=False)
 
@@ -583,4 +491,19 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def main():
     if BOT_TOKEN == "YOUR_BOT_TOKEN_HERE":
-        raise ValueError("Please set 
+        raise ValueError("Please set BOT_TOKEN environment variable or in the script.")
+
+    app = Application.builder().token(BOT_TOKEN).build()
+    app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CallbackQueryHandler(handle_callback))
+    app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
+
+    print("Bot is running...")
+    app.run_polling()
+
+
+if __name__ == "__main__":
+    main()
+ 
+Processing you file ma ya wla ficher chiye 50% 70%. Gasa
