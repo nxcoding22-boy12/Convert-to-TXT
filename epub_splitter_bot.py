@@ -5,8 +5,7 @@ import re
 from bs4 import BeautifulSoup
 import ebooklib
 from ebooklib import epub
-from PIL import Image, ImageDraw
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -28,8 +27,7 @@ BACKUP_CHANNEL_ID = os.getenv("BACKUP_CHANNEL_ID", "-1005846588177").strip()
 
 DEFAULT_SETTINGS = {
     "mode": "auto",        # "auto" or "fixed"
-    "split_bytes": 950 * 1024,
-    "label": "Auto (Smart ~950 KB)",
+    "split_bytes": 950 * 750 * 1024,
     "last_txt_name": None,
     "last_txt_bytes": None,
     "waiting_custom_size": False,
@@ -166,38 +164,6 @@ def compute_auto_chunk_size(total_bytes: int) -> tuple[int, str]:
     return 5 * 1024 * 1024, "Auto (5 MB parts)"
 
 
-def generate_robot_dashboard_image(mode_text: str, size_text: str) -> io.BytesIO:
-    img = Image.new("RGB", (900, 500), (14, 20, 36))
-    draw = ImageDraw.Draw(img)
-
-    draw.rectangle([20, 20, 880, 480], outline=(0, 210, 255), width=3)
-    draw.rectangle([40, 45, 520, 455], fill=(22, 32, 56), outline=(55, 85, 130), width=2)
-
-    draw.rounded_rectangle([620, 85, 780, 215], radius=28, fill=(210, 225, 245), outline=(0, 210, 255), width=3)
-    draw.rectangle([645, 115, 755, 180], fill=(15, 25, 45))
-    draw.ellipse([665, 135, 690, 160], fill=(0, 240, 255))
-    draw.ellipse([710, 135, 735, 160], fill=(0, 240, 255))
-    draw.line([700, 50, 700, 85], fill=(0, 210, 255), width=4)
-    draw.ellipse([691, 38, 709, 56], fill=(255, 140, 0))
-
-    draw.rounded_rectangle([605, 230, 795, 395], radius=24, fill=(35, 55, 90), outline=(0, 210, 255), width=3)
-    draw.ellipse([675, 275, 725, 325], fill=(0, 210, 255))
-    draw.rectangle([635, 400, 680, 450], fill=(150, 170, 200))
-    draw.rectangle([720, 400, 765, 450], fill=(150, 170, 200))
-
-    draw.text((70, 80), "EPUB TO TXT & SPLITTER", fill=(0, 230, 255))
-    draw.text((70, 140), f"MODE: {mode_text[:28]}", fill=(255, 255, 255))
-    draw.text((70, 190), f"SIZE: {size_text[:28]}", fill=(255, 185, 60))
-    draw.text((70, 260), "AUTO BOT ENGINE READY", fill=(120, 255, 170))
-    draw.text((70, 320), "Supports .EPUB & .TXT", fill=(200, 215, 235))
-
-    buf = io.BytesIO()
-    buf.name = "robot_dashboard.png"
-    img.save(buf, format="PNG")
-    buf.seek(0)
-    return buf
-
-
 def build_dashboard_text(cfg: dict) -> str:
     has_file = "Loaded" if cfg["last_txt_bytes"] else "None"
     file_size = format_size(len(cfg["last_txt_bytes"])) if cfg["last_txt_bytes"] else "0 KB"
@@ -243,40 +209,24 @@ def build_main_keyboard(cfg: dict) -> InlineKeyboardMarkup:
 
 async def send_or_edit_dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE, edit: bool = False):
     cfg = get_user_cfg(context)
-    caption = build_dashboard_text(cfg)
+    text = build_dashboard_text(cfg)
     markup = build_main_keyboard(cfg)
-    photo_buf = generate_robot_dashboard_image(cfg["mode"].upper(), cfg["label"])
 
-    if edit and update.callback_query:
+    if edit and update.callback_query and update.callback_query.message:
         msg = update.callback_query.message
         try:
-            if msg.photo:
-                await msg.edit_media(
-                    media=InputMediaPhoto(media=photo_buf, caption=caption, parse_mode="HTML"),
-                    reply_markup=markup,
-                )
-                return
-            await msg.edit_text(text=caption, reply_markup=markup, parse_mode="HTML")
+            await msg.edit_text(text=text, reply_markup=markup, parse_mode="HTML")
             return
         except Exception:
             pass
 
     chat_id = update.effective_chat.id
-    try:
-        await context.bot.send_photo(
-            chat_id=chat_id,
-            photo=photo_buf,
-            caption=caption,
-            reply_markup=markup,
-            parse_mode="HTML",
-        )
-    except Exception:
-        await context.bot.send_message(
-            chat_id=chat_id,
-            text=caption,
-            reply_markup=markup,
-            parse_mode="HTML",
-        )
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=text,
+        reply_markup=markup,
+        parse_mode="HTML",
+    )
 
 
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -505,4 +455,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-        
+    
