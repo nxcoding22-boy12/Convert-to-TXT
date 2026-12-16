@@ -26,8 +26,8 @@ OWNER_ID = int(os.getenv("OWNER_ID", "7143691114"))
 BACKUP_CHANNEL_ID = os.getenv("BACKUP_CHANNEL_ID", "-1005846588177").strip()
 
 DEFAULT_SETTINGS = {
-    "mode": "auto",        # "auto" or "fixed"
-    "split_bytes": 950 * 750 * 1024,
+    "split_bytes": 950 * 1024,
+    "label": "950 KB",
     "last_txt_name": None,
     "last_txt_bytes": None,
     "waiting_custom_size": False,
@@ -154,26 +154,14 @@ def split_txt_bytes(txt_bytes: bytes, chunk_size: int) -> list[bytes]:
     return parts
 
 
-def compute_auto_chunk_size(total_bytes: int) -> tuple[int, str]:
-    if total_bytes <= 1024 * 1024:
-        return total_bytes, f"Auto (Single {format_size(total_bytes)})"
-    if total_bytes <= 4 * 1024 * 1024:
-        return 950 * 1024, "Auto (950 KB parts)"
-    if total_bytes <= 15 * 1024 * 1024:
-        return 2 * 1024 * 1024, "Auto (2 MB parts)"
-    return 5 * 1024 * 1024, "Auto (5 MB parts)"
-
-
 def build_dashboard_text(cfg: dict) -> str:
     has_file = "Loaded" if cfg["last_txt_bytes"] else "None"
     file_size = format_size(len(cfg["last_txt_bytes"])) if cfg["last_txt_bytes"] else "0 KB"
-    active_mode = "Auto Smart Split" if cfg["mode"] == "auto" else f"Fixed ({cfg['label']})"
 
     return (
         "<b>EPUB to TXT &amp; Splitter</b> › <b>Dashboard</b>\n"
         f"📄 <b>Loaded TXT:</b> {has_file} ({file_size})\n\n"
         "<blockquote>"
-        f"⚙️ <b>Split Mode:</b> {active_mode}\n"
         f"📏 <b>Target Chunk:</b> {cfg['label']}\n"
         "📦 <b>Supports:</b> .epub &amp; .txt files"
         "</blockquote>\n"
@@ -182,7 +170,6 @@ def build_dashboard_text(cfg: dict) -> str:
 
 
 def build_main_keyboard(cfg: dict) -> InlineKeyboardMarkup:
-    mode_btn_text = "⚡ Mode: AUTO" if cfg["mode"] == "auto" else f"📐 Size: {cfg['label']}"
     return InlineKeyboardMarkup(
         [
             [
@@ -196,12 +183,11 @@ def build_main_keyboard(cfg: dict) -> InlineKeyboardMarkup:
                 InlineKeyboardButton("2 MB", callback_data="set_mb_2"),
             ],
             [
-                InlineKeyboardButton("🤖 Auto Set (KB/MB)", callback_data="set_auto"),
                 InlineKeyboardButton("✏️ Custom KB/MB", callback_data="ask_custom"),
+                InlineKeyboardButton("🔄 Reset", callback_data="reset_cfg"),
             ],
             [
-                InlineKeyboardButton(mode_btn_text, callback_data="dashboard"),
-                InlineKeyboardButton("🔄 Reset", callback_data="reset_cfg"),
+                InlineKeyboardButton(f"📐 Current Size: {cfg['label']}", callback_data="dashboard"),
             ],
         ]
     )
@@ -310,15 +296,8 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
             kind_label="Converted TXT",
         )
 
-        if cfg["mode"] == "auto":
-            chunk_size, auto_label = compute_auto_chunk_size(len(txt_bytes))
-            cfg["split_bytes"] = chunk_size
-            cfg["label"] = auto_label
-            parts = split_txt_bytes(txt_bytes, chunk_size)
-            await send_split_parts(update, context, parts, auto_label)
-        else:
-            parts = split_txt_bytes(txt_bytes, cfg["split_bytes"])
-            await send_split_parts(update, context, parts, cfg["label"])
+        parts = split_txt_bytes(txt_bytes, cfg["split_bytes"])
+        await send_split_parts(update, context, parts, cfg["label"])
 
         await status_msg.delete()
         await send_or_edit_dashboard(update, context, edit=False)
@@ -342,7 +321,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
             return
 
         bytes_val, label = parsed
-        cfg["mode"] = "fixed"
         cfg["split_bytes"] = bytes_val
         cfg["label"] = label
         cfg["waiting_custom_size"] = False
@@ -357,7 +335,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     parsed = parse_size_input(text)
     if parsed:
         bytes_val, label = parsed
-        cfg["mode"] = "fixed"
         cfg["split_bytes"] = bytes_val
         cfg["label"] = label
         await update.message.reply_text(f"✅ Split size set to: <b>{label}</b>", parse_mode="HTML")
@@ -374,21 +351,8 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         cfg["waiting_custom_size"] = False
         await send_or_edit_dashboard(update, context, edit=True)
 
-    elif data == "set_auto":
-        cfg["mode"] = "auto"
-        cfg["waiting_custom_size"] = False
-        if cfg["last_txt_bytes"]:
-            chunk_size, auto_label = compute_auto_chunk_size(len(cfg["last_txt_bytes"]))
-            cfg["split_bytes"] = chunk_size
-            cfg["label"] = auto_label
-        else:
-            cfg["split_bytes"] = 950 * 1024
-            cfg["label"] = "Auto (Smart KB/MB)"
-        await send_or_edit_dashboard(update, context, edit=True)
-
     elif data.startswith("set_kb_"):
         kb = int(data.split("_")[-1])
-        cfg["mode"] = "fixed"
         cfg["split_bytes"] = kb * 1024
         cfg["label"] = f"{kb} KB"
         cfg["waiting_custom_size"] = False
@@ -396,7 +360,6 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     elif data.startswith("set_mb_"):
         mb = int(data.split("_")[-1])
-        cfg["mode"] = "fixed"
         cfg["split_bytes"] = mb * 1024 * 1024
         cfg["label"] = f"{mb} MB"
         cfg["waiting_custom_size"] = False
@@ -423,16 +386,8 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not cfg["last_txt_bytes"]:
             await query.message.reply_text("Please send an <b>.epub</b> or <b>.txt</b> file first.", parse_mode="HTML")
             return
-        txt_bytes = cfg["last_txt_bytes"]
-        if cfg["mode"] == "auto":
-            chunk_size, label = compute_auto_chunk_size(len(txt_bytes))
-            cfg["split_bytes"] = chunk_size
-            cfg["label"] = label
-        else:
-            chunk_size, label = cfg["split_bytes"], cfg["label"]
-
-        parts = split_txt_bytes(txt_bytes, chunk_size)
-        await send_split_parts(update, context, parts, label)
+        parts = split_txt_bytes(cfg["last_txt_bytes"], cfg["split_bytes"])
+        await send_split_parts(update, context, parts, cfg["label"])
 
     elif data == "reset_cfg":
         context.user_data["cfg"] = DEFAULT_SETTINGS.copy()
