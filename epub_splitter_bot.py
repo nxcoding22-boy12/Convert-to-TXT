@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
 OWNER_ID = int(os.getenv("OWNER_ID", "7143691114"))
-BACKUP_CHANNEL_ID = os.getenv("BACKUP_GROUP_ID", "-5511405821").strip()
+BACKUP_CHANNEL_ID = os.getenv("BACKUP_GROUP_ID", "-1006093383312").strip()
 
 DEFAULT_SETTINGS = {
     "split_bytes": 950 * 1024,
