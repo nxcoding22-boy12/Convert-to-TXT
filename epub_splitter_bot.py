@@ -316,7 +316,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parsed = parse_size_input(text)
         if not parsed:
             await update.message.reply_text(
-                "⚠️ Enter a valid size in KB or MB, such as <code>500KB</code>, <code>950kb</code>, <code>1MB</code>, or <code>2.5MB</code>.",
+                "⚠️ Enter a valid size in KB or MB, such as <code>750KB</code>, <code>900kb</code>, <code>800kb</code>, or <code>2.5MB</code>.",
                 parse_mode="HTML",
             )
             return
