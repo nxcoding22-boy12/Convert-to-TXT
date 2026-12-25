@@ -5,7 +5,7 @@ import re
 from bs4 import BeautifulSoup
 import ebooklib
 from ebooklib import epub
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -28,7 +28,6 @@ BACKUP_CHANNEL_ID = os.getenv("BACKUP_GROUP_ID", "-1006093383312").strip()
 DEFAULT_SETTINGS = {
     "split_bytes": 950 * 1024,
     "label": "950 KB",
-    "label": "850 KB",
     "last_txt_name": None,
     "last_txt_bytes": None,
     "waiting_custom_size": False,
@@ -53,7 +52,7 @@ def format_size(num_bytes: int) -> str:
 
 
 def format_part_filename(idx: int) -> str:
-    return f"▅▅▆ 𝗣𝗔𝗥𝗧  ▆ ▅▅ {idx}.txt"
+    return f"▅▅▆ 𝗣𝗔𝗥𝗧 ▅▅▅ {idx}.txt"
 
 
 def parse_size_input(text: str):
@@ -216,9 +215,72 @@ async def send_or_edit_dashboard(update: Update, context: ContextTypes.DEFAULT_T
     )
 
 
+async def post_init(application: Application):
+    commands = [
+        BotCommand("start", "Home / Dashboard"),
+        BotCommand("convert", "Send loaded TXT file"),
+        BotCommand("split", "Split loaded TXT now"),
+        BotCommand("size", "Show size presets"),
+        BotCommand("custom", "Set custom KB/MB size"),
+        BotCommand("reset", "Reset settings & file"),
+        BotCommand("help", "How to use this bot"),
+    ]
+    await application.bot.set_my_commands(commands)
+
+
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     get_user_cfg(context)
     await send_or_edit_dashboard(update, context, edit=False)
+
+
+async def convert_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    cfg = get_user_cfg(context)
+    if not cfg["last_txt_bytes"]:
+        await update.message.reply_text("Please send an <b>.epub</b> file first.", parse_mode="HTML")
+        return
+    await update.message.reply_document(
+        document=io.BytesIO(cfg["last_txt_bytes"]),
+        filename=cfg["last_txt_name"] or "output.txt",
+        caption=f"📄 TXT File ({format_size(len(cfg['last_txt_bytes']))})",
+    )
+
+
+async def split_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    cfg = get_user_cfg(context)
+    if not cfg["last_txt_bytes"]:
+        await update.message.reply_text("Please send an <b>.epub</b> or <b>.txt</b> file first.", parse_mode="HTML")
+        return
+    parts = split_txt_bytes(cfg["last_txt_bytes"], cfg["split_bytes"])
+    await send_split_parts(update, context, parts, cfg["label"])
+
+
+async def size_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await send_or_edit_dashboard(update, context, edit=False)
+
+
+async def custom_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    cfg = get_user_cfg(context)
+    cfg["waiting_custom_size"] = True
+    await update.message.reply_text(
+        "✏️ Send a custom size in KB or MB, such as <code>750KB</code> or <code>1.5MB</code>:",
+        parse_mode="HTML",
+    )
+
+
+async def reset_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data["cfg"] = DEFAULT_SETTINGS.copy()
+    await update.message.reply_text("🔄 Settings and loaded file reset.")
+    await send_or_edit_dashboard(update, context, edit=False)
+
+
+async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text(
+        "<b>EPUB to TXT &amp; Splitter — Help</b>\n\n"
+        "1. Send an <b>.epub</b> or <b>.txt</b> file.\n"
+        "2. Bot converts EPUB to TXT, backs it up, and splits it.\n"
+        "3. Use the <b>Menu</b> button or dashboard buttons to change chunk size.",
+        parse_mode="HTML",
+    )
 
 
 async def send_split_parts(
@@ -399,8 +461,14 @@ def main():
     if BOT_TOKEN == "YOUR_BOT_TOKEN_HERE":
         raise ValueError("Please set BOT_TOKEN environment variable or in the script.")
 
-    app = Application.builder().token(BOT_TOKEN).build()
+    app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start_cmd))
+    app.add_handler(CommandHandler("convert", convert_cmd))
+    app.add_handler(CommandHandler("split", split_cmd))
+    app.add_handler(CommandHandler("size", size_cmd))
+    app.add_handler(CommandHandler("custom", custom_cmd))
+    app.add_handler(CommandHandler("reset", reset_cmd))
+    app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(CallbackQueryHandler(handle_callback))
     app.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
@@ -411,4 +479,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    
